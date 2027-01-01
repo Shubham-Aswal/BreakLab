@@ -10,7 +10,7 @@
   "concept": "Counting results",
   "report": "A search that should return one result returns two. The first result looks correct, so the only sign is the number of results.",
   "hints": [
-    "Search ca and deliver it. Read Number of results, not just First result.",
+    "Search dune and deliver it. Read Number of results, not just First result.",
     "One request can only produce one result. The list has two entries and they are identical.",
     "Delivery writes the result into results twice. It should write it once, and the count follows."
   ],

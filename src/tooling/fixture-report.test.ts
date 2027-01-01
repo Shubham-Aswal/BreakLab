@@ -25,12 +25,14 @@ twice    | pass     | pass      | pass    | pass
 invalid  | pass     | pass      | pass    | pass
 change   | pass     | pass      | fail: 5 | pass
 empty    | pass     | pass      | pass    | pass
+recovery | fail: 5  | pass      | pass    | pass
 
 Distinguishing fixtures (vs. reference):
 - lower: below, change
 - strict: none
 
 Informational (identical pass/fail patterns):
+- boundary and recovery share the same pattern across all variants.
 - below and change share the same pattern across all variants.
 - twice, invalid and empty share the same pattern across all variants.`;
   expect(await report(coupon.id)).toEqual({ status: 0, output: expected });
@@ -138,11 +140,30 @@ test.each([
 
 test("a reference mismatch stops the report at the first incorrect event", async () => {
   const lab = { ...coupon, reference: coupon.original };
-  const { status, output } = await report(lab.id, [lab]);
+  const location = "coupon-boundary/boundary/reference diverged at event 3";
+  expect(await report(lab.id, [lab])).toEqual({ status: 1, output: location });
+  // A table filter must not hide detailed failures in other fixtures.
+  expect(await report(lab.id, [lab], { fixture: "below", details: true })).toEqual({
+    status: 1,
+    output: location + " (discount: expected 5000, observed 0)",
+  });
+});
+
+test("detailed failures bound the first difference and mark missing entries", async () => {
+  const lab = structuredClone(catalog.find((l) => l.id === "stale-search")!);
+  lab.reference = `function step() {
+    return { query: "ca", latest: 1, pending: [{ id: 1, query: "ca" }],
+      results: ["x".repeat(120)] };
+  }`;
+  const { status, output } = await report(lab.id, [lab], {
+    format: "json",
+    details: true,
+  });
   expect(status).toBe(1);
-  expect(output).toContain(
-    "coupon-boundary/boundary/reference diverged at event 3",
-  );
+  expect(output).toContain("reverse/reference diverged at event 1");
+  expect(output).toContain("results.0: expected missing, observed ");
+  expect(output).toMatch(/x+…\)$/);
+  expect(output).not.toContain("x".repeat(120));
 });
 
 test("execution errors identify the fixture, patch and event", async () => {
@@ -265,12 +286,22 @@ test("json format returns structured lab, variant, and fixture outcomes", async 
           strict: "pass",
         },
       },
+      {
+        id: "recovery",
+        results: {
+          original: { failStep: 5 },
+          reference: "pass",
+          lower: "pass",
+          strict: "pass",
+        },
+      },
     ],
     distinguishingFixtures: {
       lower: ["below", "change"],
       strict: [],
     },
     identicalPatternGroups: [
+      ["boundary", "recovery"],
       ["below", "change"],
       ["twice", "invalid", "empty"],
     ],
@@ -326,7 +357,7 @@ test("an unknown fixture ID is refused with the list of IDs", async () => {
   });
   expect(status).toBe(1);
   expect(output).toBe(
-    'Unknown fixture "nope". Choose from boundary, below, twice, invalid, change, empty.',
+    'Unknown fixture "nope". Choose from boundary, below, twice, invalid, change, empty, recovery.',
   );
 });
 
@@ -380,7 +411,7 @@ test("the CLI supports --json in either position and rejects unknown flags", () 
 
   const before = spawnSync(
     process.execPath,
-    ["src/tooling/cli.ts", "--json", coupon.id],
+    ["src/tooling/cli.ts", "--details", "--json", coupon.id],
     { encoding: "utf8" },
   );
   expect(before.status).toBe(0);

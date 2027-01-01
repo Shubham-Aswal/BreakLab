@@ -218,9 +218,13 @@ async function completeOtherLabs(page: Page) {
     ["cart-capacity", "cart.notebook", "20"],
     ["coupon-boundary", "discount", "50"],
     ["invalid-coupon", "discount", "0"],
+    ["stale-results-on-search", "results", ""],
     ["stale-search", "results", "cat #2"],
     ["mixed-cart", "cart.pencil", "1"],
     ["remove-cart", "cart.notebook", "0"],
+    ["replace-cart-item", "cart.notebook", "1"],
+    ["premature-search-result", "results", ""],
+    ["receipt-reset-basket", "discount", "5010"],
   ];
   for (const [id, field, value] of cases) {
     const read = (name: string) => readFileSync(`labs/${id}/${name}`, "utf8");
@@ -383,7 +387,7 @@ test("completed coupon debrief displays the accepted rupee expectation", async (
   await expect(page.getByText("Expected value: ₹50")).toBeVisible();
 });
 
-test("returning to Detective preserves the trace and earned roles", async ({
+test("returning preserves progress until restarting clears only Detective credit", async ({
   page,
 }) => {
   await completeCart(page);
@@ -394,9 +398,21 @@ test("returning to Detective preserves the trace and earned roles", async ({
   await expect(page.getByText("Evidence · 3 events")).toBeVisible();
   await expect(page.getByLabel("First unexpected event")).toHaveValue("3");
   await expect(page.getByRole("link", { name: /completed/ })).toHaveCount(4);
-  await button(page, "Restart simulation").click();
+  const debrief = page.getByRole("link", { name: "View debrief" });
+  await expect(debrief).toBeVisible();
+  await button(page, "Restart simulation").press("Enter");
   await expect(page.getByText("Evidence · 0 events")).toBeVisible();
-  await expect(page.getByRole("link", { name: /completed/ })).toHaveCount(4);
+  await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
+  await expect(debrief).toBeHidden();
+  await expect(page.getByRole("link", { name: /completed/ })).toHaveText([
+    "Tester completed",
+    "Developer completed",
+    "Reviewer completed",
+  ]);
+  await page.goto(cart + "debrief");
+  await expect(
+    page.getByRole("link", { name: "Resume Detective" }),
+  ).toBeVisible();
 });
 
 test("the accepted test can be exported, and a failed replay says so", async ({

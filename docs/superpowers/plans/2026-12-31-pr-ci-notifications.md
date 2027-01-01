@@ -17,4 +17,33 @@
 - [x] Add offline tests for failure, stale and fork runs, conflict detection, deduplication and the workflow's permissions and checkout.
 - [x] Confirm the tests fail before implementing the notification script and workflow.
 - [x] Run the targeted tests, lint and type checking.
-- [ ] Verify comments on live GitHub PR events after the maintainer merges.
+- [x] Verify a [live failed CI reply](https://github.com/d1vyom/BreakLab/pull/390#issuecomment-8280625501) and a [live conflict reply](https://github.com/d1vyom/BreakLab/pull/39#issuecomment-8280491437) after the maintainer merges.
+
+## Conflict event startup follow-up
+
+**Expected behavior** — The bot checks mergeability on PR open and update and tags the author when GitHub confirms a conflict. Preserve the CI-failure and main-push paths.
+
+**Design** — Apply a repository Actions event policy scoped to the exact notification workflow file. Allow only its three existing triggers. Check out the reviewed commit that supplied the workflow definition. Keep the policy payload in the repository for review and recovery.
+
+- [x] Add tests for the policy scope, supported triggers, and trusted checkout revision.
+- [x] Confirm the tests fail before adding the policy payload and checkout change.
+- [x] Verify live [open](https://github.com/d1vyom/BreakLab/pull/391#issuecomment-8280679172) and [synchronize](https://github.com/d1vyom/BreakLab/pull/391#issuecomment-8280705655) events on a temporary conflicting draft PR after applying the repository policy.
+- [ ] Open the code and policy documentation PR for maintainer review.
+
+### Repository policy
+
+GitHub [blocks `pull_request_target` by default in public repositories](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target). The repository policy named **Allow PR notifications events** permits this event only for `.github/workflows/pr-notifications.yml`. The same policy allows that file's existing `workflow_run` and `push` triggers. Other workflows keep their existing policies.
+
+The [policy payload](../../../.github/policies/pr-notifications.json) records the repository setting. Merging it does not create a GitHub policy. Repository administrators can inspect the active policy under **Settings → Actions → Policies** or run:
+
+```sh
+gh api repos/d1vyom/BreakLab/actions/policies/45423
+```
+
+If the policy is missing, check for a replacement in the repository's policy list before restoring it from the repository root:
+
+```sh
+gh api --method POST repos/d1vyom/BreakLab/actions/policies --input .github/policies/pr-notifications.json
+```
+
+Keep the exact workflow path and the limited event list. This event can use a write-capable token, so the job checks out the trusted workflow commit and never runs PR code, downloads PR artifacts, or restores PR caches.

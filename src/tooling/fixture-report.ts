@@ -1,5 +1,7 @@
-import { catalog, type Lab } from "../content";
+import { catalog, decodeCatalog, type Lab } from "../content";
 import { audit } from "../grading";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, extname, join, resolve } from "node:path";
 
 function table(header: string[], rows: string[][]) {
   const widths = header.map((label, i) =>
@@ -21,6 +23,7 @@ type ReportFormat = "text" | "json";
 
 export interface ReportOptions {
   format?: ReportFormat;
+  fixture?: string;
 }
 
 export interface FixtureReportJson {
@@ -35,8 +38,26 @@ export interface FixtureReportJson {
   identicalPatternGroups: string[][];
 }
 
-function summarize(lab: Lab) {
+function findUnreferencedJsFiles(lab: Lab, labsRoot = "labs"): string[] {
+  const labDir = join(labsRoot, lab.id);
+  if (!existsSync(labDir)) return [];
+
+  const referenced = new Set<string>([
+    "original.js",
+    "reference.js",
+    ...lab.candidates.map(({ id }) => `${id}.js`),
+  ]);
+
+  return readdirSync(labDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".js"))
+    .map((entry) => entry.name)
+    .filter((name) => !referenced.has(name))
+    .sort();
+}
+
+function summarize(lab: Lab, only?: string) {
   const patches = lab.candidates.map(({ id }) => id);
+
   const variants = ["original", "reference", ...patches];
   const groups = new Map<string, string[]>();
   const fixtures = lab.fixtures.map(({ id, outcomes }) => {
@@ -58,15 +79,22 @@ function summarize(lab: Lab) {
       .map(({ id }) => id),
   }));
   const identicalPatternGroups = [...groups.values()].filter(
-    (ids) => ids.length > 1,
+    (ids) => ids.length > 1 && (only === undefined || ids.includes(only)),
   );
 
-  return { variants, fixtures, distinctions, identicalPatternGroups };
+  return {
+    variants,
+    fixtures: only === undefined
+      ? fixtures
+      : fixtures.filter(({ id }) => id === only),
+    distinctions,
+    identicalPatternGroups,
+  };
 }
 
-function formatJson(lab: Lab): FixtureReportJson {
+function formatJson(lab: Lab, only?: string): FixtureReportJson {
   const { variants, fixtures, distinctions, identicalPatternGroups } =
-    summarize(lab);
+    summarize(lab, only);
 
   return {
     labId: lab.id,
@@ -93,9 +121,9 @@ function formatJson(lab: Lab): FixtureReportJson {
   };
 }
 
-function format(lab: Lab) {
+function format(lab: Lab, only?: string) {
   const { variants, fixtures, distinctions, identicalPatternGroups } =
-    summarize(lab);
+    summarize(lab, only);
   const rows = fixtures.map(({ id, entries }) => [
     id,
     ...entries.map(({ result }) =>
@@ -133,19 +161,84 @@ export async function report(
   id: string,
   labs = catalog,
   options: ReportOptions = {},
+  labsRoot = "labs",
+
 ) {
   const lab = labs.find((entry) => entry.id === id);
   if (!lab) {
     const ids = labs.map((entry) => entry.id).join(", ");
     return { status: 1, output: `Unknown lab "${id}". Choose from ${ids}.` };
   }
+  // A filter that names no fixture is a typo, not an empty table.
+  const only = options.fixture;
+  if (only !== undefined && !lab.fixtures.some(({ id: fixture }) => fixture === only)) {
+    const ids = lab.fixtures.map(({ id: fixture }) => fixture).join(", ");
+    return {
+      status: 1,
+      output: `Unknown fixture "${only}". Choose from ${ids}.`,
+    };
+  }
   try {
-    // The audit proves every declared first mismatch and every reference pass.
+    // The audit proves every declared first mismatch and every reference pass,
+    // for the whole lab even when the table shows one fixture.
     await audit(lab);
     if (options.format === "json") {
-      return { status: 0, output: JSON.stringify(formatJson(lab), null, 2) };
+      return {
+        status: 0,
+        output: JSON.stringify(formatJson(lab, only), null, 2),
+      };
     }
-    return { status: 0, output: format(lab) };
+    const unreferenced = findUnreferencedJsFiles(lab, labsRoot);
+    const diagnostic = unreferenced.length
+      ? [
+          "",
+          "Unreferenced JavaScript files:",
+          ...unreferenced.map((file) => `- ${file}`),
+        ].join("\n")
+      : "";
+    return { status: 0, output: `${format(lab, only)}${diagnostic}` };
+  } catch (error) {
+    return {
+      status: 1,
+      output: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+export async function reportFolder(
+  folderPath: string,
+  options: ReportOptions = {},
+) {
+  const abs = resolve(folderPath);
+  let stats;
+  try {
+    stats = statSync(abs);
+  } catch {
+    return { status: 1, output: `Folder not found: "${folderPath}".` };
+  }
+  if (!stats.isDirectory()) {
+    return { status: 1, output: `Not a directory: "${folderPath}".` };
+  }
+  const folderName = basename(abs);
+  const files: Record<string, string> = {};
+  for (const entry of readdirSync(abs, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const ext = extname(entry.name);
+    if (ext !== ".json" && ext !== ".js") continue;
+    files[`../../labs/${folderName}/${entry.name}`] = readFileSync(
+      join(abs, entry.name),
+      "utf8",
+    );
+  }
+  if (!Object.keys(files).length) {
+    return {
+      status: 1,
+      output: `No .json or .js lab files found in "${folderPath}".`,
+    };
+  }
+  try {
+    const labs = decodeCatalog(files);
+    return await report(labs[0].id, labs, options, dirname(abs));
   } catch (error) {
     return {
       status: 1,

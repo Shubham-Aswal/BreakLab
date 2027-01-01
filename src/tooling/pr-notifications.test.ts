@@ -176,19 +176,44 @@ describe("pull request conflicts", () => {
   });
 });
 
-it("runs notifications from the default branch with narrow permissions and no PR artifacts", () => {
+it("checks out the trusted workflow commit with narrow permissions and no PR artifacts", () => {
   const workflow = readFileSync(
     ".github/workflows/pr-notifications.yml",
     "utf8",
   );
   expect(workflow).toContain("pull_request_target:");
+  expect(workflow).toContain(
+    "types: [opened, reopened, synchronize, edited, ready_for_review]",
+  );
   expect(workflow).toContain("workflows: [Checks]");
   expect(workflow).toContain("pull-requests: write");
-  expect(workflow).toContain(
-    "ref: ${{ github.event.repository.default_branch }}",
-  );
+  expect(workflow).toContain("ref: ${{ github.workflow_sha }}");
   expect(workflow).toContain("persist-credentials: false");
   expect(workflow).not.toMatch(
     /download-artifact|actions\/cache|npm |contents: write|head_sha|head\.ref/,
   );
+});
+
+it("allows only the notification workflow and the events it uses", () => {
+  const policy = JSON.parse(
+    readFileSync(".github/policies/pr-notifications.json", "utf8"),
+  );
+  expect(policy).toEqual({
+    name: "Allow PR notifications events",
+    enforcement: "active",
+    conditions: {
+      workflow_path: {
+        include: [".github/workflows/pr-notifications.yml"],
+        exclude: [],
+      },
+    },
+    rules: [
+      {
+        type: "restrict_action_events",
+        parameters: {
+          allowed_events: ["pull_request_target", "workflow_run", "push"],
+        },
+      },
+    ],
+  });
 });

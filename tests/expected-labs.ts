@@ -13,6 +13,7 @@ export const labs = {
   "vanishing-cart": "Vanishing cart",
   "receipt-reset-basket": "Apply resets the basket",
   "search-count-duplicate": "Duplicate search result",
+  "mixed-cart-clear": "One line survives Clear",
 };
 
 export const labCount = Object.keys(labs).length;

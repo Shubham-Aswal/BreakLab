@@ -247,6 +247,11 @@ async function completeVisited(page: Page) {
       action: { type: "search", id: 1, query: "dune" },
       value: "0",
     },
+    "mixed-cart-clear": { 
+      field: "cart.pencil", 
+      action: { type: "clear" }, 
+      value: "0" 
+    },
 
   };
   await page.evaluate((saved) => {

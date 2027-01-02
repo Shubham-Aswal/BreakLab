@@ -8,7 +8,7 @@
   "title": "One line survives Clear",
   "difficulty": "Intermediate",
   "concept": "Clearing every line",
-  "report": "Clearing the cart leaves one product behind. It only happens when the cart has two lines.",
+  "report": "Clearing the cart leaves one product behind. The notebook line resets and the pencil line survives.",
   "hints": [
     "Add a notebook and a pencil, then clear. Watch Pencil quantity.",
     "Clear empties the notebook line but not the pencil line. Compare the two numbers.",
